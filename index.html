@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nate Resizin</title>
+    <script src="jszip.min.js"></script>
+    <style>
+        * { box-sizing: border-box; font-family: Arial, sans-serif; }
+        body { max-width: 700px; margin: 0 auto; padding: 20px; background: #f5f5f5; }
+        h1 { text-align: center; color: #333; }
+        .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .drop-zone { border: 2px dashed #ccc; padding: 40px; text-align: center; cursor: pointer; border-radius: 8px; transition: 0.3s; }
+        .drop-zone:hover { border-color: #4CAF50; background: #f9f9f9; }
+        .drop-zone.dragover { border-color: #4CAF50; background: #e8f5e9; }
+        .preview { margin-top: 20px; text-align: center; }
+        .preview img { max-width: 100%; max-height: 300px; border-radius: 8px; }
+        .info { color: #666; font-size: 14px; margin: 10px 0; }
+        .options { display: flex; gap: 15px; margin: 20px 0; flex-wrap: wrap; }
+        .options label { display: flex; flex-direction: column; font-size: 14px; }
+        .options input { padding: 8px; border: 1px solid #ddd; border-radius: 4px; width: 120px; }
+        .options .checkbox { flex-direction: row; align-items: center; width: auto; }
+        .options .checkbox input { width: auto; }
+        button { background: #4CAF50; color: white; border: none; padding: 12px 30px; border-radius: 6px; cursor: pointer; font-size: 16px; width: 100%; }
+        button:hover { background: #45a049; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        #status { margin-top: 15px; padding: 10px; border-radius: 4px; display: none; }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .tabs { display: flex; gap: 10px; margin-bottom: 15px; }
+        .tab { flex: 1; padding: 10px; text-align: center; background: #eee; border-radius: 6px; cursor: pointer; }
+        .tab.active { background: #4CAF50; color: white; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .file-list { max-height: 200px; overflow-y: auto; border: 1px solid #ddd; border-radius: 4px; margin: 10px 0; padding: 10px; }
+        .file-item { display: flex; justify-content: space-between; padding: 5px; border-bottom: 1px solid #eee; font-size: 13px; }
+        .file-item:last-child { border-bottom: none; }
+        .progress-bar { height: 20px; background: #eee; border-radius: 4px; overflow: hidden; margin-top: 10px; }
+        .progress-fill { height: 100%; background: #4CAF50; width: 0%; transition: 0.3s; }
+    </style>
+</head>
+<body>
+    <h1>🖼️ Nate Resizin</h1>
+    <div class="card">
+        <div class="tabs">
+            <div class="tab active" onclick="switchTab('single')">Single File</div>
+            <div class="tab" onclick="switchTab('batch')">Multi File (Folder)</div>
+        </div>
+        
+        <div id="singleTab" class="tab-content active">
+            <div class="drop-zone" id="dropZone">
+                <p>Klik atau drag & drop gambar di sini</p>
+                <input type="file" id="fileInput" accept="image/*" style="display: none;">
+            </div>
+        
+        <div class="preview" id="preview" style="display: none;">
+            <img id="previewImg" alt="Preview">
+            <p class="info" id="info"></p>
+        </div>
+        
+        <div class="options">
+            <label>Lebar (px)
+                <input type="number" id="width" placeholder="auto">
+            </label>
+            <label>Tinggi (px)
+                <input type="number" id="height" placeholder="auto">
+            </label>
+            <label class="checkbox">
+                <input type="checkbox" id="aspectRatio" checked> Pertahankan rasio
+            </label>
+        </div>
+        
+        <button id="downloadBtn" disabled>Download</button>
+        <div id="status"></div>
+        </div>
+        
+        <div id="batchTab" class="tab-content">
+            <div class="drop-zone" id="dropZoneBatch">
+                <p>Klik atau drag & drop beberapa gambar</p>
+                <input type="file" id="fileInputBatch" accept="image/*" multiple style="display: none;">
+            </div>
+            
+            <div class="options">
+                <label>Lebar (px)
+                    <input type="number" id="widthBatch" placeholder="800">
+                </label>
+                <label>Tinggi (px)
+                    <input type="number" id="heightBatch" placeholder="600">
+                </label>
+                <label class="checkbox">
+                    <input type="checkbox" id="aspectRatioBatch" checked> Pertahankan rasio
+                </label>
+            </div>
+            <div class="file-list" id="fileList" style="display: none;">
+                <div id="fileItems"></div>
+            </div>
+            <button id="processBatchBtn" disabled>Process All Images</button>
+            <div class="progress-bar" id="progressBar" style="display: none;">
+                <div class="progress-fill" id="progressFill"></div>
+            </div>
+        </div>
+    </div>
+
+    <footer style="text-align: center; margin-top: 20px; color: #888; font-size: 12px;">
+        Made by <strong>natedekaka</strong>
+    </footer>
+
+    <script>
+        let originalImage = null;
+        let originalName = '';
+        let batchFiles = [];
+        
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const preview = document.getElementById('preview');
+        const previewImg = document.getElementById('previewImg');
+        const info = document.getElementById('info');
+        const widthInput = document.getElementById('width');
+        const heightInput = document.getElementById('height');
+        const aspectCheck = document.getElementById('aspectRatio');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const status = document.getElementById('status');
+        
+        const dropZoneBatch = document.getElementById('dropZoneBatch');
+        const fileInputBatch = document.getElementById('fileInputBatch');
+        const fileList = document.getElementById('fileList');
+        const fileItems = document.getElementById('fileItems');
+        const processBatchBtn = document.getElementById('processBatchBtn');
+        const progressBar = document.getElementById('progressBar');
+        const progressFill = document.getElementById('progressFill');
+        
+        window.switchTab = (tab) => {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+            if (tab === 'single') {
+                document.querySelector('.tab:first-child').classList.add('active');
+                document.getElementById('singleTab').classList.add('active');
+            } else {
+                document.querySelector('.tab:last-child').classList.add('active');
+                document.getElementById('batchTab').classList.add('active');
+            }
+        };
+        
+        dropZone.onclick = () => fileInput.click();
+        
+        dropZone.ondragover = (e) => { e.preventDefault(); dropZone.classList.add('dragover'); };
+        dropZone.ondragleave = () => dropZone.classList.remove('dragover');
+        dropZone.ondrop = (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            handleFile(e.dataTransfer.files[0]);
+        };
+        
+        fileInput.onchange = (e) => handleFile(e.target.files[0]);
+        
+        function handleFile(file) {
+            if (!file || !file.type.startsWith('image/')) return;
+            originalName = file.name.split('.')[0];
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    originalImage = img;
+                    widthInput.value = img.width;
+                    heightInput.value = img.height;
+                    previewImg.src = img.src;
+                    preview.style.display = 'block';
+                    info.textContent = `Original: ${img.width} x ${img.height} px`;
+                    downloadBtn.disabled = false;
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+        
+        aspectCheck.onchange = () => {
+            if (aspectCheck.checked && originalImage) {
+                heightInput.value = originalImage.height;
+            }
+        };
+        
+        downloadBtn.onclick = () => {
+            if (!originalImage) return;
+            
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            
+            let w = parseInt(widthInput.value) || originalImage.width;
+            let h = parseInt(heightInput.value) || originalImage.height;
+            
+            if (aspectCheck.checked) {
+                const ratio = Math.min(w / originalImage.width, h / originalImage.height);
+                w = Math.round(originalImage.width * ratio);
+                h = Math.round(originalImage.height * ratio);
+            }
+            
+            canvas.width = w;
+            canvas.height = h;
+            ctx.drawImage(originalImage, 0, 0, w, h);
+            
+            canvas.toBlob((blob) => {
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${originalName}_resized_${w}x${h}.png`;
+                a.click();
+                URL.revokeObjectURL(url);
+                
+                status.textContent = `Berhasil! Gambar ${w}x${h} px sedang di-download`;
+                status.className = 'success';
+                status.style.display = 'block';
+            }, 'image/png');
+        };
+        
+        dropZoneBatch.onclick = () => fileInputBatch.click();
+        
+        dropZoneBatch.ondragover = (e) => { e.preventDefault(); dropZoneBatch.classList.add('dragover'); };
+        dropZoneBatch.ondragleave = () => dropZoneBatch.classList.remove('dragover');
+        dropZoneBatch.ondrop = (e) => {
+            e.preventDefault();
+            dropZoneBatch.classList.remove('dragover');
+            handleBatchFiles(e.dataTransfer.files);
+        };
+        
+        fileInputBatch.onchange = (e) => handleBatchFiles(e.target.files);
+        
+        function handleBatchFiles(files) {
+            batchFiles = Array.from(files).filter(f => f.type.startsWith('image/'));
+            if (batchFiles.length === 0) return;
+            
+            fileItems.innerHTML = batchFiles.map(f => 
+                `<div class="file-item"><span>${f.name}</span><span>${(f.size/1024).toFixed(1)} KB</span></div>`
+            ).join('');
+            fileList.style.display = 'block';
+            processBatchBtn.disabled = false;
+        }
+        
+        const widthBatch = document.getElementById('widthBatch');
+        const heightBatch = document.getElementById('heightBatch');
+        const aspectRatioBatch = document.getElementById('aspectRatioBatch');
+        
+        processBatchBtn.onclick = async () => {
+            if (batchFiles.length === 0) return;
+            
+            const w = parseInt(widthBatch.value) || 800;
+            const h = parseInt(heightBatch.value) || 600;
+            const maintainAspect = aspectRatioBatch.checked;
+            
+            progressBar.style.display = 'block';
+            processBatchBtn.disabled = true;
+            
+            const zip = new JSZip();
+            let processed = 0;
+            
+            for (const file of batchFiles) {
+                const img = await loadImage(file);
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                
+                let newW = w;
+                let newH = h;
+                
+                if (maintainAspect) {
+                    const ratio = Math.min(w / img.width, h / img.height);
+                    newW = Math.round(img.width * ratio);
+                    newH = Math.round(img.height * ratio);
+                }
+                
+                canvas.width = newW;
+                canvas.height = newH;
+                ctx.drawImage(img, 0, 0, newW, newH);
+                
+                const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+                const baseName = file.name.split('.')[0];
+                zip.file(`${baseName}_resized_${newW}x${newH}.png`, blob);
+                
+                processed++;
+                progressFill.style.width = `${(processed / batchFiles) * 100}%`;
+            }
+            
+            const zipBlob = await zip.generateAsync({ type: 'blob' });
+            const url = URL.createObjectURL(zipBlob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'resized_images.zip';
+            a.click();
+            URL.revokeObjectURL(url);
+            
+            processBatchBtn.disabled = false;
+            status.textContent = `Berhasil! ${batchFiles.length} gambar telah di-zip`;
+            status.className = 'success';
+            status.style.display = 'block';
+        };
+        
+        function loadImage(file) {
+            return new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => resolve(img);
+                    img.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+    </script>
+</body>
+</html>
